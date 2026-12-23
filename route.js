@@ -10,8 +10,8 @@ const LV=[1000,975,950,925,900,850,800,750,700];
 
 /* ---------- waypoint times and altitudes ---------- */
 function altFt(s,def){if(s==null||s==='')return def;const t=String(s).toUpperCase().trim();const fl=t.match(/^FL\s*(\d{2,3})$/);if(fl)return +fl[1]*100;const n=parseFloat(t.replace(/[^\d.]/g,''));return isFinite(n)&&n>0?n:def}
-function baseTime(){const NL=P?P.NL:{};const m=String(NL.tot||'').match(/^(\d{1,2}):?(\d{2})$/);
-  const d=(NL.date||E.todayISO());const t=m?Date.parse(`${d}T${m[1].padStart(2,'0')}:${m[2]}:00Z`):NaN;
+function baseTime(){const NL=P?P.NL:{};const e=!!NL.etd,m=String(NL.etd||NL.tot||'').match(/^(\d{1,2}):?(\d{2})$/);
+  const d=((e?NL.etdDate:NL.date)||E.todayISO());const t=m?Date.parse(`${d}T${m[1].padStart(2,'0')}:${m[2]}:00Z`):NaN;
   return isFinite(t)?{t,set:true}:{t:Date.now(),set:false}}
 function cruiseAlt(){return altFt($('n_calt')&&$('n_calt').value,4500)}
 /* points with estimated times (UTC) and the altitude flown on the leg ending there */
@@ -43,7 +43,7 @@ async function getWinds(){const pts=plan();if(pts.length<2)throw new Error('Plan
   const legs=[];for(let i=1;i<out.length;i++){const a=at(profile(M[i-1],out[i-1].t).pr,out[i].alt),b=at(profile(M[i],out[i].t).pr,out[i].alt);
     if(!a||!b){legs.push(null);continue}const u=(a.u+b.u)/2,v=(a.v+b.v)/2;legs.push([Math.round(norm(deg(Math.atan2(-u,-v)))),Math.round(Math.hypot(u,v)),out[i].alt])}
   const res={at:new Date().toISOString(),base:baseTime(),key:key(),pts:out,legs};S.set('winds',res);return res}
-const key=()=>E.wpts.map(w=>w.n+'@'+w.lat.toFixed(3)+','+w.lon.toFixed(3)+'/'+(w.alt||'')).join('|')+'#'+cruiseAlt()+'#'+((P&&P.NL.tot)||'');
+const key=()=>E.wpts.map(w=>w.n+'@'+w.lat.toFixed(3)+','+w.lon.toFixed(3)+'/'+(w.alt||'')).join('|')+'#'+cruiseAlt()+'#'+((P&&[P.NL.etd,P.NL.etdDate,P.NL.tot].join())||'');
 function apply(res){res.legs.forEach((l,i)=>{const w=E.wpts[i+1];if(!w||!l)return;w.wd=p3(l[0]);w.ws=String(l[1]);w.wsrc='fc'});E.saveRoute();E.calcNav()}
 const hhmm=t=>new Date(t).toISOString().slice(11,16)+'Z';
 const wv=a=>a?`${p3(a[0])}/${String(a[1]).padStart(2,'0')}`:'—';
@@ -52,11 +52,15 @@ const tc=a=>a&&isFinite(a[2])?(a[2]>0?'+':'')+a[2]:'';
 /* ---------- Navlog card ---------- */
 function card(){const nav=$('cea');if(!nav||$('rw_card'))return;const c=document.createElement('div');c.className='card';c.id='rw_card';
   c.innerHTML=`<div class="row between"><h2 style="margin:0">Winds along the route</h2><div class="row">
+      <label style="max-width:110px">ETD UTC<input id="n_etd" inputmode="numeric" placeholder="HH:MM" maxlength="5" value="${esc((P&&P.NL.etd)||'')}"></label>
       <label style="max-width:150px">Cruise altitude ft<input id="n_calt" inputmode="numeric" value="${esc(S.get('calt','4500'))}"></label>
       <button type="button" class="primary" id="rw_get">Get forecast winds</button><button type="button" id="rw_freq">Enroute frequencies</button></div></div>
-    <p class="sub" id="rw_sub">Model forecast wind at each waypoint for the planned altitude and time (T/O time on the log, UTC). Each leg gets the average of its two ends. Legs use their own Route Alt where set.</p>
+    <p class="sub" id="rw_sub">Model forecast wind at each waypoint for the planned altitude and time (ETD below, UTC; otherwise the log's T/O time). Each leg gets the average of its two ends. Legs use their own Route Alt where set.</p>
     <div class="tbl" id="rw_tbl"></div>`;
   nav.closest('.paperwrap').before(c);
+  $('n_etd').addEventListener('change',e=>{const t=e.target,m=t.value.trim().match(/^([01]?\d|2[0-3])[:.]?([0-5]\d)$/);if(t.value.trim()&&!m){t.style.borderColor='var(--bad)';return}t.style.borderColor='';
+    P.NL.etd=m?m[1].padStart(2,'0')+':'+m[2]:'';t.value=P.NL.etd;P.NL.etdDate=P.NL.etd?(P.NL.date||E.todayISO()):'';E.setNL();const w=S.get('winds',null);if(w&&$('rw_tbl').innerHTML)$('rw_tbl').innerHTML='<p class="sub">ETD changed: tap Get forecast winds again.</p>'});
+  window.addEventListener('hashchange',()=>{$('n_etd').value=(P&&P.NL.etd)||''});
   $('n_calt').addEventListener('change',e=>{S.set('calt',e.target.value.trim());E.calcNav()});
   $('rw_get').onclick=async()=>{const b=$('rw_get');b.disabled=true;b.textContent='Fetching…';
     try{const r=await getWinds();apply(r);table(r)}catch(e){$('rw_tbl').innerHTML=`<p class="warnbox">${esc(e.message||e)}</p>`}
@@ -68,7 +72,7 @@ function card(){const nav=$('cea');if(!nav||$('rw_card'))return;const c=document
   $('n_calt').addEventListener('change',()=>{setTimeout(stale,0);document.querySelectorAll('#n_wpts .altin').forEach(i=>i.placeholder=$('n_calt').value)})}
 function table(r){$('rw_tbl').innerHTML=`<table><thead><tr><th>Waypoint</th><th>ETA</th><th>Alt ft</th><th>W/V °T/kt</th><th>Temp °C</th>${LEVELS.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>
   ${r.pts.map(p=>`<tr><td>${esc(p.n)}</td><td>${hhmm(p.t)}</td><td>${p.alt}</td><td><b>${wv(p.w)}</b></td><td>${tc(p.w)}</td>${LEVELS.map(h=>`<td>${wv(p.lv[h])}</td>`).join('')}</tr>`).join('')}</tbody></table>
-  <p class="sub">Open-Meteo model forecast, retrieved ${esc(r.at.slice(11,16))}Z${r.base.set?'':' · no T/O time on the log, so times start now'}. Leg W/V on the log was filled in from these; type over any value to change it. Cross-check with the HNMS wind chart in the briefing pack.</p>`}
+  <p class="sub">Open-Meteo model forecast, retrieved ${esc(r.at.slice(11,16))}Z${r.base.set?'':' · no ETD, so times start now'}. Leg W/V on the log was filled in from these; type over any value to change it. Cross-check with the HNMS wind chart in the briefing pack.</p>`}
 
 /* ---------- airspace along the route ---------- */
 const inPoly=(y,x,P)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++){const [yi,xi]=P[i],[yj,xj]=P[j];if(((yi>y)!=(yj>y))&&(x<(xj-xi)*(y-yi)/(yj-yi)+xi))c=!c}return c};
@@ -107,7 +111,7 @@ function freqDoc(docHead){const W=E.wpts,F=window.EFB_FIS;if(!F)return '';const 
 async function windDoc(docHead){if(E.wpts.length<2)return '';let r=S.get('winds',null),err='';
   if(!r||r.key!==key()){try{r=await getWinds()}catch(e){err=e.message||String(e)}}
   if(err)return `<section class="ppage doc">${docHead('Winds aloft along the route','Open-Meteo')}<p class="warnbox">Forecast winds could not be retrieved (${esc(err)}). Use the HNMS wind/temperature chart.</p></section>`;
-  return `<section class="ppage doc">${docHead('Winds aloft along the route',`Open-Meteo model forecast · retrieved ${r.at.slice(0,16).replace('T',' ')}Z${r.base.set?'':' · times from print time (no T/O time on the log)'}`)}
+  return `<section class="ppage doc">${docHead('Winds aloft along the route',`Open-Meteo model forecast · retrieved ${r.at.slice(0,16).replace('T',' ')}Z${r.base.set?'':' · times from print time (no ETD)'}`)}
    <table class="ft wt"><thead><tr><th>Waypoint</th><th>ETA</th><th>Planned alt ft</th><th>W/V at alt</th><th>Temp</th>${LEVELS.map(h=>`<th>${h} ft</th>`).join('')}</tr></thead><tbody>
    ${r.pts.map(p=>`<tr><td><b>${esc(p.n)}</b></td><td>${hhmm(p.t)}</td><td>${p.alt}</td><td><b>${wv(p.w)}</b></td><td>${tc(p.w)}</td>${LEVELS.map(h=>`<td>${wv(p.lv[h])}<small> ${tc(p.lv[h])}</small></td>`).join('')}</tr>`).join('')}</tbody></table>
    <h2 class="fh">Leg winds used on the navlog</h2><table class="ft"><tbody>${r.legs.map((l,i)=>`<tr><td>${esc(r.pts[i].n)} → ${esc(r.pts[i+1].n)}</td><td>${l?l[2]+' ft':''}</td><td><b>${l?wv(l):'—'}</b></td></tr>`).join('')}</tbody></table>

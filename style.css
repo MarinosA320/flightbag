@@ -530,3 +530,15 @@ label.wide{margin-top:4px}
 @media print{body.packprint .ppage.sftp{padding:6mm 8mm}}
 .ctr .big{background:var(--raise);border:1px solid var(--line2);color:var(--fg);font-weight:600}
 .ctr .big:active{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
+
+/* map weather, traffic and route replay */
+.wxcv{position:absolute;left:0;top:0;pointer-events:none}
+.wxpanel{position:absolute;left:8px;right:8px;bottom:8px;max-width:460px;max-height:52%;overflow-y:auto;z-index:1200;padding:10px 12px}
+.wxpanel[hidden]{display:none}
+.wxpanel .wxrow{display:flex;gap:8px;align-items:flex-end;margin:6px 0}.wxpanel .wxrow>label{flex:1;min-width:0}
+.wxpanel .wxhead{justify-content:space-between;align-items:center;margin-top:0}
+.wxpanel .wxchecks{display:flex;flex-wrap:wrap;gap:2px 14px}
+.wxpanel .sub{margin:4px 0;font-size:12px}.wxpanel input[type=range]{width:100%;flex:1}
+.wxslide{display:block}
+.trf span{position:absolute;left:22px;top:0;font:600 10px/1.15 var(--mono);color:#000;background:rgba(255,255,255,.82);padding:1px 3px;border-radius:3px;white-space:nowrap}
+.wxpanel.min>.wxchecks,.wxpanel.min>.wxslide,.wxpanel.min>#wx_relaybox,.wxpanel.min>#wx_legend,.wxpanel.min>#wx_tmsg,.wxpanel.min>p:last-child,.wxpanel.min>.wxrow:has(#wx_level){display:none}
