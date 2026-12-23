@@ -129,7 +129,7 @@ function trafficToggle(){clearInterval(timer);timer=null;$('wx_relaybox').hidden
   if(opt.traffic){$('wx_tmsg').textContent='Looking for aircraft…';traffic();timer=setInterval(traffic,10000)}else{trafL&&trafL.clearLayers();$('wx_tmsg').textContent=''}}
 
 /* ---------- panel ---------- */
-const btn=document.createElement('button');btn.className='mbtn';btn.id='m_wx';btn.type='button';btn.textContent='Weather & traffic';btn.setAttribute('aria-expanded','false');
+const btn=document.createElement('button');btn.className='mbtn';btn.id='m_wx';btn.type='button';btn.textContent='Weather';btn.setAttribute('aria-expanded','false');
 view.querySelector('.map-btns').appendChild(btn);
 const panel=document.createElement('div');panel.className='sheet wxpanel';panel.id='wx_panel';panel.hidden=true;
 const chk=(k,l)=>`<label class="sw"><input type="checkbox" data-k="${k}"${opt[k]?' checked':''}> ${l}</label>`;
@@ -148,7 +148,7 @@ function stamp(){const t=new Date(shown()),el=$('wx_valid');if(!el)return;
   el.textContent=fc&&tIndex()<0?'Outside the 4-day forecast':`Forecast for ${t.getUTCDate()}/${t.getUTCMonth()+1} ${t.toISOString().slice(11,16)}Z${isFinite(etd())?'':' (no ETD: now)'}`}
 function legend(){const el=$('wx_legend');if(!el)return;el.textContent=[opt.wind?'Barbs: direction °T / speed kt.':'',opt.jet?'Pink to purple: 250 hPa wind 60 / 70 / 90 / 110 / 140 kt and over.':'',opt.isob?'Isobars hPa, H high, L low.':'',opt.rain?'Precipitation mm/h: blue light, orange 4+, red 10+.':''].filter(Boolean).join(' ')}
 async function refresh(){stamp();if(opt.wind||opt.jet||opt.isob||opt.rain){try{if(!fc)$('wx_valid').textContent='Loading forecast…';await load();stamp()}catch(e){$('wx_valid').textContent='Forecast unavailable: '+e.message}}draw();plane()}
-function open(on){panel.hidden=!on;btn.setAttribute('aria-expanded',on);if(!attach())return;
+function open(on){if(on){const f=document.getElementById('fy_close');if(f&&!document.querySelector('.fypanel').hidden)f.click()}panel.hidden=!on;btn.setAttribute('aria-expanded',on);if(!attach())return;
   if(on){$('m_layerpanel').hidden=true;$('wx_date').value=P.NL.etdDate||E.todayISO();$('wx_etd').value=P.NL.etd||'';$('wx_relay').value=relay();refresh();trafficToggle()}
   else{stop();clearInterval(timer);planeL.clearLayers();trafL.clearLayers();const g=cv.getContext('2d');g.clearRect(0,0,cv.width,cv.height)}
   view.classList.toggle('wx-on',on)}
