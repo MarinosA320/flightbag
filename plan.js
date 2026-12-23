@@ -7,7 +7,6 @@ const {S,esc,num,p3}=E;const $=id=>document.getElementById(id);
 const pad2=n=>String(n).padStart(2,'0');
 const hm=m=>isFinite(m)?pad2(Math.floor(((m%1440)+1440)%1440/60))+':'+pad2(Math.round(((m%1440)+1440)%1440%60)%60):'';
 const parseHM=s=>{const m=String(s||'').trim().match(/^(\d{1,2})[:.]?(\d{2})$/);return m?(+m[1])*60+(+m[2]):NaN};
-const nowHM=()=>{const d=new Date();return pad2(d.getHours())+':'+pad2(d.getMinutes())};
 const rad=d=>d*Math.PI/180;
 const nm=(a,b)=>E.gc(a,b).d;
 
@@ -39,108 +38,134 @@ if(!NL.ff){const a0=FLEET.find(f=>f.reg===NL.acft);if(a0&&a0.ff)NL.ff=a0.ff}
 saveNL();
 const acft=()=>FLEET.find(f=>f.reg===NL.acft)||FLEET[0]||null;
 
-/* ---------- navlog: exact replica of CEA-OPS-06, editable on screen and printed as-is ---------- */
-const COLS=[128,100,117,90,134,100,100,101,102,154,102,101,102,117,101,102,134]; // px widths taken from the paper form (sum 1885)
-const pct=w=>(w/1885*100).toFixed(3)+'%';
-const ROWS=9;
-function fillHeader(){}
+/* ---------- navlog: replica of the two-page CEA-OPS-06 IFR/VFR sheet, editable on screen and printed as-is ---------- */
+/* column widths in the paper form's own units (one half page = 992) */
+const LEGW=[127,46,58,50,53,47,66,50,47,49,49,56,46,49,48,49,50,52];
+const PER1=15,PER2=10,NALT=8,TAXI_DEF=10,CONT_PCT=5;
+const u=v=>(v/22.12).toFixed(3)+'cqw';
 function vin(attrs,val,cls){return `<input class="pin ${cls||''}" ${attrs} value="${esc(val==null?'':val)}" autocomplete="off">`}
-function ftCell(from,to,idx,editable){return `<td class="ft"><span class="f">${editable?esc(from):''}</span><span class="t">${editable?esc(to):''}</span></td>`}
+/* editable cell that shows a computed default until something is typed over it */
+function dv(attr,val,def,cls){const own=val!=null&&val!=='';return vin(`${attr} data-d="${esc(def)}"`,own?val:def,(own?'':'def ')+(cls||''))}
+const cols=w=>`<colgroup>${w.map(x=>`<col style="width:${(x/w.reduce((a,b)=>a+b,0)*100).toFixed(3)}%">`).join('')}</colgroup>`;
+const LEGHEAD=`<tr class="hd"><th class="dg"><span class="f">FROM</span><span class="t">TO</span></th><th>MORA<small>[ft]</small></th><th>ROUTE<br>ALT<small>[ft] / FL</small></th><th>MSA<small>[ft]</small></th><th class="dg"><span class="f">VOR</span><span class="t">RDL</span></th><th>TAS<small>[kt]</small></th><th>W/V<small>[° / kt]</small></th><th>TRACK<small>(T)</small></th><th>DRIFT<small>[°]</small></th><th>HDG<small>(T)</small></th><th>VAR<small>[°E/W]</small></th><th class="hm">HDG<small>(M)</small></th><th>GS<small>[kt]</small></th><th>DIST<small>[nm]</small></th><th>TIME<small>[min]</small></th><th>ETA</th><th>ATA</th><th>FUEL<small>[L]</small></th></tr>`;
+const BLANK=`<tr class="lr"><td class="dg"></td><td></td><td></td><td></td><td class="dg"></td><td></td><td><span class="sl">/</span></td><td></td><td></td><td></td><td></td><td class="hm"></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`;
+const fuelL=m=>{const ff=num(NL.ff);return ff>0&&isFinite(m)?Math.ceil(m*ff/6-1e-9)/10:NaN}; // litres, rounded up to 0.1
+const f1=v=>isFinite(v)?v.toFixed(1):'';
+const varVal=()=>{const v=num($('n_var')&&$('n_var').value);return isFinite(v)?v:5};
+const cruise=()=>String(S.get('calt','4500')||'');
+function vorFor(pt){let best=null,bd=60;(E.NAVAIDS||[]).forEach(n=>{if(!/VOR/.test(n[2]))return;const d=nm({lat:n[4],lon:n[5]},pt);if(d<bd){bd=d;best=n}});
+  if(!best)return {id:'',r:''};return {id:best[0],r:bd<1?'':p3(E.gc({lat:best[4],lon:best[5]},pt).tc-varVal())}}
+function legRow(x,key){
+  if(!x)return BLANK;const {l,b,t,eta}=x;const f=k=>`data-${key}="${k}"`;const v=vorFor(b);const vr=varVal();
+  const tas=Math.round(l.tas)||'',wd=isFinite(l.wd)?p3(l.wd):'',ws=isFinite(l.ws)?Math.round(l.ws):'';
+  return `<tr class="lr" ${key==='f'?`data-i="${l.i}"`:''}><td class="dg"><span class="f">${esc(l.a.n)}</span><span class="t">${esc(b.n)}</span></td>
+  <td>${vin(f('mora'),b.mora)}</td><td>${dv(f('alt'),b.alt,cruise())}</td><td>${vin(f('msa'),b.msa)}</td>
+  <td class="dg"><span class="f">${dv(f('vor'),b.vor,v.id)}</span><span class="t">${dv(f('rdl'),b.rdl,v.r)}</span></td>
+  <td>${dv(f('tas'),b.tas,tas)}</td><td class="wv">${dv(f('wd'),b.wd,wd,'w')}<span class="sl">/</span>${dv(f('ws'),b.ws,ws,'w')}</td>
+  <td>${p3(l.tc)}</td><td>${isFinite(l.wca)?(Math.round(l.wca)>0?'+':'')+Math.round(l.wca):''}</td><td>${isFinite(l.th)?p3(l.th):''}</td><td>${Math.abs(vr)+(vr>=0?'E':'W')}</td>
+  <td class="hm">${isFinite(l.mh)?p3(l.mh):''}</td><td>${isFinite(l.gs)?Math.round(l.gs):''}</td><td>${l.d.toFixed(1)}</td><td>${isFinite(t)?t:''}</td>
+  <td>${hm(eta)}</td><td>${vin(f('ata'),b.ata,'ata')}</td><td>${f1(x.fuel)}</td></tr>`}
+function legTable(list,n,key,total){
+  const rows=[];for(let i=0;i<n;i++)rows.push(legRow(list[i],key));
+  let tot='';if(total)tot=`<tr class="tot"><th colspan="13">TOTAL</th><td>${total.n?total.d.toFixed(1):''}</td><td>${total.n?total.t:''}</td><td class="sh">${total.n?hm(total.eta):''}</td><td class="sh"></td><td>${total.n&&total.f!=null?f1(total.f):''}</td></tr>`;
+  return `<table class="cea-t legs">${cols(LEGW)}${LEGHEAD}${rows.join('')}${tot}</table>`}
+const sum=(list,eta)=>({n:list.length,d:list.reduce((s,x)=>s+x.l.d,0),t:list.reduce((s,x)=>s+(x.t||0),0),f:list.some(x=>isFinite(x.fuel))?list.reduce((s,x)=>s+(x.fuel||0),0):null,eta});
+function mkRows(list,start){let clock=start;return list.map(l=>{const b=l.b;const t=isFinite(l.ete)?Math.round(l.ete):NaN;const eta=isFinite(clock)&&isFinite(t)?clock+t:NaN;const ata=parseHM(b.ata);clock=isFinite(ata)?ata:eta;return {l,b,t,eta,fuel:fuelL(t)}})}
+
+/* alternate: one direct leg from destination to the alternate aerodrome */
+const altId=()=>((NL.altn!=null&&NL.altn!=='')?NL.altn:(($('b_alt')&&$('b_alt').value)||'')).trim().toUpperCase();
+function altLeg(){const W=E.wpts,a=E.BY[altId()];if(W.length<2||!a)return [];const from=W[W.length-1];if(from.n===a.icao)return [];
+  const o=NL.altleg&&NL.altleg.id===a.icao?NL.altleg:(NL.altleg={id:a.icao});const b={...o,n:a.icao,lat:a.lat,lon:a.lon};
+  const {d,tc}=E.gc(from,b);const tas=isFinite(num(b.tas))?num(b.tas):num($('n_tas').value),wd=isFinite(num(b.wd))?num(b.wd):num($('n_wd').value),ws=isFinite(num(b.ws))?num(b.ws):(num($('n_ws').value)||0);
+  let wca=NaN,gs=NaN;if(tas>0){const w=isFinite(wd)?wd:0,x=ws*Math.sin(rad(w-tc))/tas;if(Math.abs(x)<1){wca=Math.asin(x)*180/Math.PI;gs=tas*Math.cos(rad(wca))-ws*Math.cos(rad(w-tc))}}
+  const th=(tc+wca+360)%360;return [{a:from,b,i:0,d,tc,wca,th,mh:(th-varVal()+360)%360,gs,ete:d/gs*60,tas,wd,ws}]}
+
+/* departure / destination weather, read from the METAR */
+const wxMet={};let wxBusy='';
+function ends(){const W=E.wpts;const dep=W[0]&&E.BY[W[0].n]?W[0].n:(($('b_dep')&&$('b_dep').value)||'');const dst=W.length>1&&E.BY[W[W.length-1].n]?W[W.length-1].n:(($('b_dst')&&$('b_dst').value)||'');return [dep.toUpperCase(),dst.toUpperCase()]}
+async function loadWx(){const ids=[...new Set(ends().filter(i=>/^[A-Z]{4}$/.test(i)))];const key=ids.join();if(!ids.length)return;
+  try{const w=await E.getWx(ids);let changed=false;ids.forEach(i=>{const r=w[i]&&w[i].metar&&w[i].metar.rawOb;if(r&&wxMet[i]!==r){wxMet[i]=r;changed=true}});if(changed)renderLog(E.legs())}catch(e){}}
+function metar(raw){if(!raw)return {};const s=' '+raw.split(/ (?:RMK|TEMPO|BECMG|NOSIG)/)[0]+' ';const m=r=>{const x=s.match(r);return x?x[1]:''};
+  const t=s.match(/ \d{2}(\d{4})Z /),w=s.match(/ (\d{3}|VRB)(\d{2,3})(G\d{2,3})?KT /),cav=/ CAVOK /.test(s);
+  const cl=(s.match(/ (?:FEW|SCT|BKN|OVC|VV)\d{3}(?:CB|TCU)?(?= )/g)||[]).map(x=>x.trim()).join(' ')||(cav?'CAVOK':m(/ (NSC|NCD|SKC|CLR) /));
+  const tt=s.match(/ (M?\d{2})\/(M?\d{2}) /);
+  return {time:t?t[1]+'Z':'',wind:w?`${w[1]}/${w[2]}${w[3]||''}`:'',vis:cav?'CAVOK':m(/ (\d{4}(?:NDV)?) /),cld:cl,tdp:tt?tt[1]+'/'+tt[2]:'',qnh:m(/ Q(\d{4}) /)}}
+const WXF=['info','time','rwy','wind','vis','cld','tdp','qnh','tl'];
+function wxRow(label,icao,slot){const auto=metar(wxMet[icao]);const k=slot+'.'+icao;const own=(NL.wx&&NL.wx[k])||{};
+  return `<tr><th class="l">${label}<small>${esc(icao)}</small></th>${WXF.map(f=>`<td>${dv(`data-a="${k}.${f}"`,own[f],auto[f]||'',f==='cld'||f==='wind'?'sm':'')}</td>`).join('')}</tr>`}
+
 function renderLog(L){
   const box=$('cea');if(!box)return;
-  let clock=parseHM(NL.tot);let tt=0;const legRows=[];
-  L.forEach(l=>{const b=l.b;const t=Math.round(l.ete);tt+=isFinite(t)?t:0;const eta=isFinite(clock)&&isFinite(t)?clock+t:NaN;const ata=parseHM(b.ata);clock=isFinite(ata)?ata:eta;legRows.push({l,b,t,eta})});
-  NL._route=tt;
-  const vr=num($('n_var')&&$('n_var').value);const varTxt=isFinite(vr)?Math.abs(vr)+(vr>=0?'E':'W'):'5E';
-  const rows=[];
-  for(let r=0;r<Math.max(ROWS,legRows.length);r++){const x=legRows[r];
-    if(!x){rows.push(`<tr class="leg">${ftCell('','',r)}<td></td><td></td><td></td><td class="wv"><span class="sl">/</span></td><td></td><td></td><td></td><td></td>${ftCell('','',r)}<td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`);continue}
-    const {l,b,t,eta}=x;const i=l.i;
-    rows.push(`<tr class="leg" data-i="${i}">${ftCell(l.a.n,b.n,r,true)}
-      <td>${vin(`data-f="msa"`,b.msa)}</td><td>${vin(`data-f="alt"`,b.alt)}</td>
-      <td>${vin(`data-f="tas" data-d="${Math.round(l.tas)||''}"`,b.tas||Math.round(l.tas)||'',b.tas?'':'def')}</td>
-      <td class="wv">${vin(`data-f="wd" data-d="${isFinite(l.wd)?p3(l.wd):''}"`,b.wd||(isFinite(l.wd)?p3(l.wd):''),'w '+(b.wd?'':'def'))}<span class="sl">/</span>${vin(`data-f="ws" data-d="${isFinite(l.ws)?Math.round(l.ws):''}"`,b.ws||(isFinite(l.ws)?Math.round(l.ws):''),'w '+(b.ws?'':'def'))}</td>
-      <td>${p3(l.tc)}</td><td>${isFinite(l.wca)?(l.wca>=0?'+':'')+Math.round(l.wca):''}</td><td>${isFinite(l.th)?p3(l.th):''}</td><td><b>${varTxt}</b></td>
-      ${ftCell(l.a.n,b.n,r,true)}<td>${vin(`data-f="alt"`,b.alt)}</td>
-      <td><b>${isFinite(l.mh)?p3(l.mh):''}</b></td><td>${isFinite(l.gs)?Math.round(l.gs):''}</td><td>${l.d.toFixed(1)}</td><td><b>${isFinite(t)?t:''}</b></td>
-      <td>${hm(eta)}</td><td>${vin(`data-f="ata" placeholder=""`,b.ata,'ata')}</td></tr>`)}
-  const A=NL.atis=NL.atis||{},F=NL.fuel=NL.fuel||{},C=NL.comm=NL.comm||{};
-  const ff=num(NL.ff),res=isFinite(num(F.reserve))?num(F.reserve):45,mar=num(F.margin)||0,req=tt+res,car=req+mar;
-  const Lt=m=>ff>0&&m?(m*ff/60).toFixed(1):'';
-  const st=commStations();const auto=commAuto(st);
-  const cv=(k,d)=>esc(C[k]!=null?C[k]:(d||''));
-  const ac=FLEET.length?`<select class="pin" id="cea_acft">${FLEET.map(f=>`<option ${f.reg===NL.acft?'selected':''}>${esc(f.reg)}</option>`).join('')}</select>`:vin('data-h="acft"',NL.acft);
+  const ff=num(NL.ff),rows=mkRows(L,parseHM(NL.tot));const trip=rows.reduce((s,x)=>s+(x.t||0),0);NL._route=trip;
+  const lastEta=rows.length?rows[rows.length-1].eta:NaN;
+  const altR=mkRows(altLeg(),lastEta);const altMin=altR.reduce((s,x)=>s+(x.t||0),0);
+  const F=NL.fuel=NL.fuel||{},FP=NL.fp=NL.fp||{};
+  const defTaxi=String(TAXI_DEF),defCont=trip?String(Math.ceil(trip*CONT_PCT/100)):'';
+  const mv=(k,def)=>{const v=num(FP[k]!=null&&FP[k]!==''?FP[k]:def);return isFinite(v)?v:0};
+  const M={taxi:mv('taxi',defTaxi),trip,cont:mv('cont',defCont),alt:altMin,res:mv('res','45'),extra:mv('extra','')};
+  const Lit={taxi:fuelL(M.taxi),trip:rows.length&&ff>0?rows.reduce((s,x)=>s+(x.fuel||0),0):NaN,cont:fuelL(M.cont),alt:altR.length?fuelL(M.alt):NaN,res:fuelL(M.res),extra:M.extra?fuelL(M.extra):NaN};
+  const block=trip?M.taxi+M.trip+M.cont+M.alt+M.res+M.extra:NaN;
+  const blockL=trip&&ff>0?Object.values(Lit).reduce((s,v)=>s+(isFinite(v)?v:0),0):NaN;NL._block=blockL;
+  const rules=NL.rules||'VFR';
   const d=(NL.date||E.todayISO()).split('-');
-  box.innerHTML=`
-  <div class="cea-top"><img src="afm/cea-logo.png" alt="Cretan Eagle Aviation Flight Academy" class="cea-logo">
-    <div class="cea-addr">Cretan Eagle Aviation Ltd.,<br>Nikos Kazantzakis International Airport, GR-71601, Heraklion, Crete, Greece<br>Tel: +30 2810 331 890 / <u>www.cretaneagle.gr</u> / <u>info@cretaneagle.gr</u></div>
-    <div class="cea-ttl">VFR Navigation Flight Log Form</div></div>
-  <div class="cea-bar"><span>VFR Navigation Flight Log Form</span><span>CEA-OPS-06</span></div>
-  <div class="cea-note">All information contained below is strictly confidential and will become part of your <b>OPERATION</b> record. Please complete clearly in black CAPITAL letters.</div>
-  <table class="cea-t cea-head"><colgroup><col style="width:14%"><col style="width:26%"><col style="width:6.2%"><col style="width:14%"><col style="width:8.8%"><col style="width:12.5%"><col style="width:4.8%"><col style="width:13.7%"></colgroup>
-   <tr><th>Pilot in Command<br>(PIC)</th><td>${vin('data-h="pic"',NL.pic,'big')}</td><th>Aircraft</th><td>${ac}</td><th>Date</th><td class="dt">${vin('data-h="dd" maxlength="2"',d[2])}<span>/</span>${vin('data-h="mm" maxlength="2"',d[1])}<span>/</span>${vin('data-h="yy" maxlength="4"',d[0],'yy')}</td><th>T/O<br>TIME</th><td>${vin('data-h="tot" placeholder=":" maxlength="5"',NL.tot,'big')}</td></tr></table>
-  <table class="cea-t cea-legs"><colgroup>${COLS.map(w=>`<col style="width:${pct(w)}">`).join('')}</colgroup>
-   <tr class="lg"><td class="lgy lgl"><u>LEGEND</u></td><td class="lgy" colspan="2">MSA - MINIMUM SAFE ALTITUDE<br>W/V - WIND HEADING/ VELOCITY</td><td class="lgy" colspan="2">T(T) - TRUE TRACK<br>H(T) - TRUE HEADING<br>H(M) - MAGNETIC HEADING</td><td class="lgy" colspan="2">VAR - VARIATION<br>TAS - TRUE AIRSPEED<br>GS - GROUNDSPEED</td><td class="lgy" colspan="2">ETA - ESTIMATED TIME OF ARRIVAL<br>ATA - ACTUAL TIME OF ARRIVAL<br>ETD- ESTIMATED TIME OF DEPARTURE</td>
-     <td class="freda" colspan="8"><b>F</b>uel <i>/</i> <b>R</b>adios <i>/</i> <b>E</b>ngine-FADEC <i>/</i> <b>D</b>irection <i>/</i> <b>A</b>ltitude</td></tr>
-   <tr class="hd"><th class="ft"><span class="f">FROM</span><span class="t">TO</span></th><th>MSA</th><th class="sm">Route<br>Altitude<br>[ft]</th><th>TAS</th><th>W/V</th><th class="xs">TRACK<br>(T)</th><th class="xs">DRIFT [°]</th><th>H(T)</th><th>VAR</th>
-     <th class="ft"><span class="f">FROM</span><span class="t">TO</span></th><th class="sm">Route<br>Altitude<br>[ft]</th><th>H(M)</th><th>GS</th><th class="sm">Distance<br>[nm]</th><th class="sm">Time<br>[mn]</th><th>ETA</th><th>ATA</th></tr>
-   ${rows.join('')}</table>
-  <div class="cea-bot">
-   <table class="cea-t cea-atis"><colgroup><col style="width:9%"><col style="width:17%"><col style="width:25%"><col style="width:30%"><col style="width:19%"></colgroup>
-    <tr class="s"><th colspan="5" class="sec">ATIS</th></tr>
-    <tr><th colspan="2" class="l">STATION</th><td>${vin('data-a="stn"',A.stn)}</td><th class="l">Time</th><td>${vin('data-a="time"',A.time)}</td></tr>
-    <tr><th colspan="2" class="l">Info</th><td>${vin('data-a="info"',A.info)}</td><th class="l">Temp</th><td>${vin('data-a="temp"',A.temp)}</td></tr>
-    <tr><th colspan="2" class="l" rowspan="2">Wind<br>W/V</th><td rowspan="2">${vin('data-a="wind"',A.wind)}</td><th class="l">Dew point</th><td>${vin('data-a="dew"',A.dew)}</td></tr>
-    <tr><th class="l">QNH</th><td>${vin('data-a="qnh"',A.qnh)}</td></tr>
-    <tr><th colspan="2" class="l">Visibility</th><td>${vin('data-a="vis"',A.vis)}</td><th class="l">(T/L)</th><td>${vin('data-a="tl"',A.tl)}</td></tr>
-    <tr><th rowspan="4" class="clouds"><span>Clouds</span></th><th class="l">FEW</th><td>${vin('data-a="few"',A.few)}</td><th class="l" rowspan="4">RWY/<br>Approach</th><td rowspan="2">${vin('data-a="rwy"',A.rwy)}</td></tr>
-    <tr><th class="l">SCT</th><td>${vin('data-a="sct"',A.sct)}</td></tr>
-    <tr><th class="l">BKN</th><td>${vin('data-a="bkn"',A.bkn)}</td><td rowspan="2">${vin('data-a="app"',A.app)}</td></tr>
-    <tr><th class="l">OVC</th><td>${vin('data-a="ovc"',A.ovc)}</td></tr></table>
-   <table class="cea-t cea-rem"><tr class="s"><th class="sec">REMARKS/NOTES</th></tr><tr><td><textarea class="pin" data-h="rem">${esc(NL.rem||'')}</textarea></td></tr></table>
-   <table class="cea-t cea-comm"><colgroup><col style="width:24.4%"><col style="width:27.8%"><col style="width:22.9%"><col style="width:24.9%"></colgroup>
-    <tr class="s"><th colspan="4" class="sec">COMM/NAV</th></tr>
-    <tr><th>STATION</th>${[0,1,2].map(j=>`<td class="bg">${vin(`data-c="s${j}.id"`,C['s'+j+'.id']!=null?C['s'+j+'.id']:(auto[j]?auto[j].id:''),'b')}</td>`).join('')}</tr>
-    ${[['ATIS','ATIS'],['TWR','TWR'],['APP','APP/RAD']].map(([k,l])=>`<tr><th>${l}</th>${[0,1,2].map(j=>`<td>${vin(`data-c="s${j}.${k}"`,C['s'+j+'.'+k]!=null?C['s'+j+'.'+k]:(auto[j]?auto[j][k]:''),'b')}</td>`).join('')}</tr>`).join('')}
-    <tr><th rowspan="2">VOR</th>${[0,1,2].map(j=>`<td>${vin(`data-c="s${j}.VORid"`,C['s'+j+'.VORid']!=null?C['s'+j+'.VORid']:(auto[j]?auto[j].VORid:''),'b')}</td>`).join('')}</tr>
-    <tr>${[0,1,2].map(j=>`<td>${vin(`data-c="s${j}.VOR"`,C['s'+j+'.VOR']!=null?C['s'+j+'.VOR']:(auto[j]?auto[j].VOR:''),'b')}</td>`).join('')}</tr>
-    <tr class="adf"><th>ADF</th>${[0,1,2].map(j=>`<td>${vin(`data-c="s${j}.ADF"`,C['s'+j+'.ADF']!=null?C['s'+j+'.ADF']:(auto[j]?auto[j].ADF:''),'b')}</td>`).join('')}</tr></table>
-   <table class="cea-t cea-fuel"><colgroup><col style="width:25.2%"><col style="width:16.5%"><col style="width:21%"><col style="width:6.2%"><col style="width:31.1%"></colgroup>
-    <tr class="s"><th colspan="5" class="sec">FUEL CONSUMPTION</th></tr>
-    <tr><th colspan="2">STAGE</th><th>MIN</th><th colspan="2" class="sm">LITERS</th></tr>
-    <tr><th colspan="2">Route</th><td>${tt||''}</td><td colspan="2">${Lt(tt)}</td></tr>
-    <tr><th colspan="2">Reserve</th><td>${vin('data-u="reserve"',F.reserve!=null&&F.reserve!==''?F.reserve:'45`')}</td><td colspan="2">${Lt(res)}</td></tr>
-    <tr><th colspan="2">Fuel required</th><td>${tt?req:''}</td><td colspan="2">${tt?Lt(req):''}</td></tr>
-    <tr><th colspan="2">Margin</th><td>${vin('data-u="margin"',F.margin)}</td><td colspan="2">${Lt(mar)}</td></tr>
-    <tr><th colspan="2">Total carried</th><td>${tt?car:''}</td><td colspan="2">${tt?Lt(car):''}</td></tr>
-    <tr><th class="xs">BLOCKS<br>OFF</th><td>${vin('data-u="off" maxlength="5"',F.off,'ts')}</td><th class="xs" colspan="2">T/O</th><td>${vin('data-u="to" maxlength="5"',F.to,'ts')}</td></tr>
-    <tr><th class="xs">BLOCKS<br>ON</th><td>${vin('data-u="on" maxlength="5"',F.on,'ts')}</td><th class="xs" colspan="2">LAND</th><td>${vin('data-u="land" maxlength="5"',F.land,'ts')}</td></tr>
-    <tr class="sig"><td colspan="5">SIGNATURE:</td></tr></table>
-  </div>`;
-  const fs=$('nl_fuelsum');if(fs){const ob=num(MB.fuel);fs.textContent=(ff>0?`Fuel flow ${ff} L/h`:'Set a planning fuel flow to get litres')+(isFinite(ob)?` · on board ${ob} L${ff>0?` = ${Math.floor(ob/ff)}:${pad2(Math.round(ob/ff*60%60))} endurance`:''}`:'')+(isFinite(ob)&&ff>0&&tt&&ob<car*ff/60?' · NOT ENOUGH FUEL FOR TOTAL CARRIED':'')}
+  const ac=FLEET.length?`<select class="pin big" id="cea_acft">${FLEET.map(f=>`<option ${f.reg===NL.acft?'selected':''}>${esc(f.reg)}</option>`).join('')}</select>`:vin('data-h="acft"',NL.acft,'big');
+  const box1=(v,h)=>`<button type="button" class="rl" data-rules="${v}" aria-pressed="${rules===v}">${rules===v?'☒':'☐'} ${v}</button>`;
+  const fm=(k,def)=>dv(`data-m="${k}"`,FP[k],def);
+  const dur=(a,b)=>{const x=parseHM(a),y=parseHM(b);return isFinite(x)&&isFinite(y)?hm(y-x):''};
+  const [dep,dst]=ends();const aid=altId();
+  const sheets=Math.max(1,Math.ceil(rows.length/(PER1+PER2)));
+  const logo='<img src="afm/cea-logo.png" alt="Cretan Eagle Aviation Flight Academy">';
+  let out='';
+  for(let s=0;s<sheets;s++){
+    const base=s*(PER1+PER2),p1=rows.slice(base,base+PER1),p2=rows.slice(base+PER1,base+PER1+PER2),all=[...p1,...p2];
+    out+=`<div class="nls">
+  <div class="half left">
+   <div class="ttl">${logo}<h4>IFR / VFR NAVIGATION FLIGHT LOG</h4><b class="code">CEA-OPS-06</b></div>
+   <table class="cea-t head">${cols([284,167,192,196,153])}<tr>
+     <td><small>PIC</small>${vin('data-h="pic"',NL.pic,'big')}</td><td><small>AIRCRAFT</small>${ac}</td>
+     <td><small>FLIGHT RULES</small><div class="rules">${box1('VFR')}${box1('IFR')}</div></td>
+     <td><small>DATE</small><div class="dt">${vin('data-h="dd" maxlength="2"',d[2])}<span>/</span>${vin('data-h="mm" maxlength="2"',d[1])}<span>/</span>${vin('data-h="yy" maxlength="4"',d[0],'yy')}</div></td>
+     <td><small>T/O TIME</small>${vin('data-h="tot" placeholder="__ : __" maxlength="5"',NL.tot,'big')}</td></tr></table>
+   <table class="cea-t fp">${cols([155,119,119,120,119,120,120,120])}
+     <tr class="h"><th class="l">FUEL PLANNING</th><th>TAXI</th><th>TRIP</th><th>CONTINGENCY</th><th>ALTERNATE</th><th>FINAL RESERVE</th><th>EXTRA</th><th class="blk">BLOCK</th></tr>
+     <tr><th class="l">MIN</th><td>${fm('taxi',defTaxi)}</td><td>${trip||''}</td><td>${fm('cont',defCont)}</td><td>${altR.length?M.alt:''}</td><td>${fm('res','45')}</td><td>${fm('extra','')}</td><td class="bv">${isFinite(block)?block:''}</td></tr>
+     <tr><th class="l">LITRES</th><td>${f1(Lit.taxi)}</td><td>${f1(Lit.trip)}</td><td>${f1(Lit.cont)}</td><td>${f1(Lit.alt)}</td><td>${f1(Lit.res)}</td><td>${f1(Lit.extra)}</td><td class="bv">${f1(blockL)}</td></tr></table>
+   <table class="cea-t wxt">${cols([150,63,83,84,108,84,170,84,83,83])}
+     <tr class="h"><th class="l">WX / ATIS</th><th>INFO</th><th>TIME</th><th>RWY</th><th>WIND</th><th>VIS</th><th>CLOUDS</th><th>T / DP</th><th>QNH</th><th>T/L</th></tr>
+     ${wxRow('DEP',dep,'dep')}${wxRow('DEST',dst,'dst')}</table>
+   ${legTable(p1,PER1,'f')}
+  </div>
+  <div class="half right">
+   <div class="ttl">${logo}<h4>ROUTE PLANNING — CONTINUED</h4><span class="shno">Sheet <u>${s+1}</u> / <u>${sheets}</u></span></div>
+   ${legTable(p2,PER2,'f',{...sum(all,all.length?all[all.length-1].eta:NaN)})}
+   <div class="altttl"><b>ALTERNATE PLANNING</b><span>Aerodrome</span>${vin('data-h="altn" maxlength="4" placeholder="ICAO"',aid,'altn')}</div>
+   ${legTable(s?[]:altR,NALT,'x',sum(s?[]:altR,altR.length?altR[altR.length-1].eta:NaN))}
+   <table class="cea-t times">${cols([135,136,135,135,135,135,181])}
+     <tr class="h"><th>BLOCKS OFF</th><th>T/O</th><th>LANDING</th><th>BLOCKS ON</th><th>FLIGHT TIME</th><th>BLOCK TIME</th><th>SIGNATURE</th></tr>
+     <tr><td>${vin('data-u="off" maxlength="5"',F.off,'ts')}</td><td>${vin('data-u="to" maxlength="5"',F.to,'ts')}</td><td>${vin('data-u="land" maxlength="5"',F.land,'ts')}</td><td>${vin('data-u="on" maxlength="5"',F.on,'ts')}</td><td>${dur(F.to,F.land)}</td><td>${dur(F.off,F.on)}</td><td></td></tr></table>
+  </div></div>`}
+  box.innerHTML=out;
+  const fs=$('nl_fuelsum');if(fs){const ob=num(MB.fuel);fs.textContent=(ff>0?`Fuel flow ${ff} L/h`:'Set a planning fuel flow to get litres')+(isFinite(blockL)?` · block fuel ${blockL.toFixed(1)} L`:'')+(isFinite(ob)?` · on board (Mass & balance) ${ob} L${ff>0?` = ${Math.floor(ob/ff)}:${pad2(Math.floor(ob/ff*60%60))} endurance`:''}`:'')+(isFinite(ob)&&isFinite(blockL)&&ob<blockL?' · NOT ENOUGH FUEL ON BOARD':'')}
+  const key=ends().join();if(key!==wxBusy){wxBusy=key;loadWx()}
 }
-function commStations(){const W=E.wpts;const ids=[];[W[0],W[W.length-1]].forEach(w=>{if(w&&E.BY[w.n]&&!ids.includes(w.n))ids.push(w.n)});if(!ids.length&&E.BY.LGIR)ids.push('LGIR');return ids.slice(0,3)}
-function nearest(lat,lon,kind){let best=null,bd=25;(E.NAVAIDS||[]).forEach(n=>{const isV=/VOR|TACAN/.test(n[2]),isN=/NDB/.test(n[2]);if(kind==='VOR'?!isV:!isN)return;const d=nm({lat,lon},{lat:n[4],lon:n[5]});if(d<bd){bd=d;best=n}});return best}
-function commAuto(st){const f=(a,t)=>{const x=a.freqs.find(q=>q[0]===t);return x?x[1]:''};
-  return st.map(id=>{const a=E.BY[id];const v=nearest(a.lat,a.lon,'VOR'),n=nearest(a.lat,a.lon,'NDB');
-    return {id,ATIS:f(a,'ATIS'),TWR:f(a,'TWR')||f(a,'AFIS')||f(a,'INFO'),APP:f(a,'APP'),VORid:v?v[0]:'',VOR:v?v[3]:'',ADF:n?(n[3]+(n[0]?' '+n[0]:'')):''}})}
 /* events */
-$('cea').addEventListener('change',e=>{const t=e.target;const v=t.value;
+$('cea').addEventListener('change',e=>{const t=e.target;const v=t.value.trim();const typed=t.dataset.d!=null&&v===t.dataset.d?'':v;
   if(t.id==='cea_acft'){NL.acft=v;const f=FLEET.find(x=>x.reg===v);if(f&&f.ff){NL.ff=f.ff;$('nl_ff').value=f.ff}saveNL();E.calcNav();return}
-  if(t.dataset.f){const i=+t.closest('tr').dataset.i;const w=E.wpts[i];if(!w)return;w[t.dataset.f]=(t.dataset.d!=null&&v.trim()===t.dataset.d)?'':v.trim();E.saveRoute();E.calcNav();return}
-  if(t.dataset.a){NL.atis[t.dataset.a]=v;saveNL();return}
-  if(t.dataset.c){NL.comm[t.dataset.c]=v;saveNL();return}
-  if(t.dataset.u){NL.fuel[t.dataset.u]=v.trim().replace('`','');saveNL();E.calcNav();return}
+  if(t.dataset.f){const w=E.wpts[+t.closest('tr').dataset.i];if(!w)return;w[t.dataset.f]=typed;E.saveRoute();E.calcNav();return}
+  if(t.dataset.x){if(NL.altleg){NL.altleg[t.dataset.x]=typed;saveNL();E.calcNav()}return}
+  if(t.dataset.a){const [slot,icao,f]=t.dataset.a.split('.');NL.wx=NL.wx||{};(NL.wx[slot+'.'+icao]=NL.wx[slot+'.'+icao]||{})[f]=typed;saveNL();return}
+  if(t.dataset.m){NL.fp[t.dataset.m]=typed;saveNL();E.calcNav();return}
+  if(t.dataset.u){NL.fuel[t.dataset.u]=v;saveNL();E.calcNav();return}
   const h=t.dataset.h;if(!h)return;
   if(h==='dd'||h==='mm'||h==='yy'){const q=s=>$('cea').querySelector(`[data-h="${s}"]`).value.padStart(2,'0');NL.date=`${q('yy')}-${q('mm')}-${q('dd')}`;saveNL();return}
-  NL[h]=v;saveNL();if(h==='tot')E.calcNav()});
-$('cea').addEventListener('input',e=>{if(e.target.dataset.h==='rem'){NL.rem=e.target.value;saveNL()}});
-$('cea').addEventListener('focusin',e=>{const t=e.target;if((t.classList.contains('ata')||t.classList.contains('ts'))&&!t.value){t.value=nowHM();t.dispatchEvent(new Event('change',{bubbles:true}))}});
+  NL[h]=h==='altn'?v.toUpperCase():v;saveNL();if(h==='tot'||h==='altn')E.calcNav()});
+$('cea').addEventListener('click',e=>{const b=e.target.closest('[data-rules]');if(!b)return;NL.rules=b.dataset.rules;saveNL();E.calcNav()});
+/* tapping an empty ATA / block / T/O box stamps the current UTC time */
+$('cea').addEventListener('focusin',e=>{const t=e.target;if((t.classList.contains('ata')||t.classList.contains('ts'))&&!t.value){t.value=new Date().toISOString().slice(11,16);t.dispatchEvent(new Event('change',{bubbles:true}))}});
 $('nl_ff').value=NL.ff||'';$('nl_ff').addEventListener('input',e=>{NL.ff=e.target.value;saveNL();E.calcNav()});
 $('nl_print').onclick=()=>printSheets(['nav']);
 $('nl_clear').onclick=e=>{const b=e.target;if(b.textContent!=='Tap again to clear'){b.textContent='Tap again to clear';setTimeout(()=>b.textContent='New blank log',3000);return}
-  NL={ff:NL.ff,pic:NL.pic,acft:NL.acft};saveNL();E.wpts.forEach(w=>{['ata','msa','alt','tas','wd','ws'].forEach(k=>delete w[k])});E.saveRoute();E.calcNav();b.textContent='New blank log'};
-function renderAtis(){}
+  NL={ff:NL.ff,pic:NL.pic,acft:NL.acft};saveNL();E.wpts.forEach(w=>{['ata','mora','msa','alt','vor','rdl','tas','wd','ws'].forEach(k=>delete w[k])});E.saveRoute();E.calcNav();b.textContent='New blank log'};
 
 /* ---------- mass & balance ---------- */
 function mbCalc(){
@@ -409,10 +434,10 @@ function tab(t){document.querySelectorAll('#ac_tabs button').forEach(b=>b.setAtt
   if(t==='mb')renderMB();if(t==='perf')renderPerf();if(t==='fleet')renderFleet();S.set('actab',t)}
 $('ac_tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)tab(b.dataset.t)});
 $('ac_pack').onclick=()=>window.EFB.printPack();
-window.addEventListener('hashchange',()=>{if(location.hash==='#acft')tab(S.get('actab','mb'));if(location.hash==='#nav'){fillHeader();renderAtis();E.calcNav()}});
+window.addEventListener('hashchange',()=>{if(location.hash==='#acft')tab(S.get('actab','mb'));if(location.hash==='#nav'){E.calcNav()}});
 
-window.PLAN={renderLog,AFM,mbCalc,check,calcPerf,interp,renderMB,get NL(){return NL},get MB(){return MB},get PF(){return PF},get FLEET(){return FLEET}};
-fillHeader();renderAtis();tab(S.get('actab','mb'));E.calcNav();
+window.PLAN={renderLog,loadWx,AFM,mbCalc,check,calcPerf,interp,renderMB,get NL(){return NL},get MB(){return MB},get PF(){return PF},get FLEET(){return FLEET}};
+tab(S.get('actab','mb'));E.calcNav();
 })();
 /* ---------- school preflight paperwork (Student Preflight Checklist and Guide) ---------- */
 (function(){

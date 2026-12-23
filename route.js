@@ -54,10 +54,10 @@ function card(){const nav=$('cea');if(!nav||$('rw_card'))return;const c=document
   c.innerHTML=`<div class="row between"><h2 style="margin:0">Winds along the route</h2><div class="row">
       <label style="max-width:150px">Cruise altitude ft<input id="n_calt" inputmode="numeric" value="${esc(S.get('calt','4500'))}"></label>
       <button type="button" class="primary" id="rw_get">Get forecast winds</button><button type="button" id="rw_freq">Enroute frequencies</button></div></div>
-    <p class="sub" id="rw_sub">Model forecast wind at each waypoint for the planned altitude and time (T/O time on the log, UTC). Each leg gets the average of its two ends. Legs use their own Route Altitude where set.</p>
+    <p class="sub" id="rw_sub">Model forecast wind at each waypoint for the planned altitude and time (T/O time on the log, UTC). Each leg gets the average of its two ends. Legs use their own Route Alt where set.</p>
     <div class="tbl" id="rw_tbl"></div>`;
   nav.closest('.paperwrap').before(c);
-  $('n_calt').addEventListener('change',e=>S.set('calt',e.target.value.trim()));
+  $('n_calt').addEventListener('change',e=>{S.set('calt',e.target.value.trim());E.calcNav()});
   $('rw_get').onclick=async()=>{const b=$('rw_get');b.disabled=true;b.textContent='Fetching…';
     try{const r=await getWinds();apply(r);table(r)}catch(e){$('rw_tbl').innerHTML=`<p class="warnbox">${esc(e.message||e)}</p>`}
     b.disabled=false;b.textContent='Get forecast winds'};

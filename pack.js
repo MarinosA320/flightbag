@@ -85,7 +85,7 @@ function perfPages(){const K=P.calcPerf();if(!K)return[];const D=K.D,A=K.A;
   const p9=page(9,distLayer('ldg50',A.pa,A.T,K.ldm,A.hwUsed,L('ldg50'),'m')+distLayer('ldgroll',A.pa,A.T,K.ldm,A.hwUsed,L('ldgroll'),'m')+header(9,lh+' · '+info));
   return [p3,p4,p5,p6,p7,p8,p9]}
 
-function navPage(){E.calcNav();const n=$('cea');return n?`<section class="ppage navp">${n.outerHTML.replace('id="cea"','')}</section>`:''}
+async function navPage(){await Promise.race([P.loadWx(),new Promise(r=>setTimeout(r,8000))]);E.calcNav();return [...document.querySelectorAll('#cea .nls')].map(s=>`<section class="ppage navp"><div class="cea">${s.outerHTML}</div></section>`).join('')}
 
 /* ---------- weather and NOTAM briefing documents ---------- */
 /* aerodromes for the briefing: departure, destination, alternate, every aerodrome on the route (touch-and-goes)
@@ -145,7 +145,7 @@ async function build(which){const all=which.includes('all');let h='';const ids=b
   else{if(R&&which.includes('wind'))h+=await R.windDoc(docHead);if(R&&which.includes('freq'))h+=R.freqDoc(docHead)}
   if(all||which.includes('mb'))h+=p2();
   if(all||which.includes('perf'))h+=perfPages().join('');
-  if(all||which.includes('nav'))h+=navPage();
+  if(all||which.includes('nav'))h+=await navPage();
   return h}
 async function open(which){const box=$('pack');box.innerHTML=`<div class="packbar"><b>${which.includes('all')?'Preflight pack':'Print preview'}</b><span class="sub" style="margin:0" id="pk_state">Collecting weather, NOTAMs and charts…</span><div class="row"><button type="button" id="pk_close">Close</button><button type="button" class="primary" id="pk_print" disabled>Print / PDF</button></div></div><div class="packpages"></div>`;
   document.body.classList.add('packview');$('pk_close').onclick=close;
